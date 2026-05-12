@@ -1,0 +1,73 @@
+body {
+  font-family: Arial, sans-serif;
+  background-color: #f4f6f8;
+  margin: 0;
+  padding: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.contenedor {
+  max-width: 800px;
+  margin: 30px auto;
+  background-color: #fff;
+  padding: 25px;
+  border-radius: 12px;
+  box-shadow: 0 0 10px rgba(0,0,0,0.1);
+}
+
+h1, h2 {
+  color: #1f3c88;
+}
+
+.formulario, .lista {
+  margin-top: 20px;
+}
+input{
+  display: block;
+  width: 100%;
+  margin-bottom: 12px;
+  background-color: white;
+  color: black;
+  padding: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+}
+
+button {
+  background-color: #1f3c88;
+  color: white;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover {
+  background-color: #16325c;
+}
+
+.card-paciente{
+  background-color: #f8f9fa;
+  color: black;
+  padding: 15px;
+  border-radius: 10px;
+  margin-top: 15px;
+  border-left: 5px solid #1f3c88;
+  text-align: left;
+}
+.grupo-botones{
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+.boton-eliminar:hover{
+  background-color: #51cad3;
+}
+.boton-cancelar:hover{
+  background-color: #2d3030;
+}
+  /*align-self: flex-end;
+  width: 60%;/*
