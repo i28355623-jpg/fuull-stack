@@ -1,67 +1,173 @@
-import { useState, useEffect } from 'react';
-import { supabase } from './services/supabase';
+import { useState, useEffect, useCallback } from 'react';
 import './App.css';
 
+const apiUrl = 'http://localhost:3000/users';
+const statusUrl = 'http://localhost:3000/status';
+const authUrl = 'http://localhost:3000/auth/login';
+
 function App() {
-  const [nombre, setNombre] = useState('');
-  const [apellido, setApellido] = useState('');
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authToken, setAuthToken] = useState(null);
+  const [authMode, setAuthMode] = useState('login');
+  const [authError, setAuthError] = useState('');
+  const [authMessage, setAuthMessage] = useState('');
+
+  const [name, setName] = useState('');
+  const [lastname, setLastname] = useState('');
   const [email, setEmail] = useState('');
-  const [telefono, setTelefono] = useState('');
+  const [phone, setPhone] = useState('');
+  const [backendStatus, setBackendStatus] = useState('Cargando...');
 
   const [clientes, setClientes] = useState([]);
   const [modoEdicion, setModoEdicion] = useState(false);
   const [idClienteEditando, setIdClienteEditando] = useState(null);
 
-  useEffect(() => {
-    cargarClientes();
+  const cargarStatus = useCallback(async () => {
+    try {
+      const response = await fetch(statusUrl);
+      if (!response.ok) {
+        throw new Error('Error al obtener estado del backend');
+      }
+      const data = await response.json();
+      setBackendStatus(`${data.api} / MongoDB ${data.database}`);
+    } catch (error) {
+      console.error('Error al obtener estado del backend:', error.message);
+      setBackendStatus('No se pudo conectar al backend');
+    }
   }, []);
 
-  // CARGAR CLIENTES
-  const cargarClientes = async () => {
+  const cargarClientes = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from('clientes')
-        .select('*')
-        .order('id', { ascending: false });
-
-      if (error) throw error;
-
+      const response = await fetch(apiUrl, {
+        headers: getAuthHeaders()
+      });
+      if (!response.ok) {
+        throw new Error('Error al cargar clientes desde el backend');
+      }
+      const data = await response.json();
       setClientes(data);
     } catch (error) {
       console.error('Error al cargar clientes:', error.message);
     }
+  }, [authToken]);
+
+  useEffect(() => {
+    cargarStatus();
+    if (isAuthenticated) {
+      cargarClientes();
+    }
+  }, [isAuthenticated, cargarClientes, cargarStatus]);
+
+  // INICIAR SESIÓN
+  const loginAdmin = async () => {
+    setAuthError('');
+    try {
+      const response = await fetch(authUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: loginEmail,
+          password: loginPassword
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || 'Error en el inicio de sesión');
+      }
+
+      const token = await response.text();
+      setAuthToken(token);
+      setIsAuthenticated(true);
+      setAuthMessage('');
+      setLoginPassword('');
+    } catch (error) {
+      setAuthError(error.message);
+      console.error('Error al iniciar sesión:', error.message);
+    }
+  };
+
+  const registerAdmin = async () => {
+    setAuthError('');
+    setAuthMessage('');
+    try {
+      const response = await fetch('http://localhost:3000/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: loginEmail,
+          password: loginPassword
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.message || 'Error en el registro');
+      }
+
+      setAuthMode('login');
+      setAuthMessage('Registro exitoso. Ahora inicia sesión.');
+      setLoginPassword('');
+    } catch (error) {
+      setAuthError(error.message);
+      console.error('Error al registrar administrador:', error.message);
+    }
+  };
+
+  const logoutAdmin = () => {
+    setIsAuthenticated(false);
+    setAuthToken(null);
+    setLoginEmail('');
+    setLoginPassword('');
+    setClientes([]);
+    setAuthMessage('');
+  };
+
+  const getAuthHeaders = () => {
+    return authToken ? { Authorization: `Bearer ${authToken}` } : {};
   };
 
   // GUARDAR CLIENTE
   const guardarCliente = async () => {
     if (
-    nombre.trim() === '' ||
-    apellido.trim() === '' ||
-    email.trim() === '' ||
-    telefono.trim() === ''
-  ) {
-    alert('Completa todos los campos');
-  return;
-}
+      name.trim() === '' ||
+      lastname.trim() === '' ||
+      email.trim() === '' ||
+      phone.trim() === ''
+    ) {
+      alert('Completa todos los campos');
+      return;
+    }
 
-if (!/^\d{9}$/.test(telefono)) {
-  alert('El teléfono debe tener exactamente 9 números');
-  return;
-}
+    if (!/^\d{9}$/.test(phone)) {
+      alert('El teléfono debe tener exactamente 9 números');
+      return;
+    }
 
     try {
-      const { error } = await supabase
-        .from('clientes')
-        .insert([
-          {
-            nombre: nombre,
-            apellidos: apellido,
-            email: email,
-            telefono: telefono,
-          },
-        ]);
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders()
+        },
+        body: JSON.stringify({
+          name,
+          lastname,
+          email,
+          phone
+        })
+      });
 
-      if (error) throw error;
+      if (!response.ok) {
+        throw new Error('Error al guardar cliente en el backend');
+      }
 
       await cargarClientes();
       limpiarFormulario();
@@ -79,12 +185,14 @@ if (!/^\d{9}$/.test(telefono)) {
     if (!confirmar) return;
 
     try {
-      const { error } = await supabase
-        .from('clientes')
-        .delete()
-        .eq('id', id);
+      const response = await fetch(`${apiUrl}/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders()
+      });
 
-      if (error) throw error;
+      if (!response.ok) {
+        throw new Error('Error al eliminar cliente en el backend');
+      }
 
       await cargarClientes();
 
@@ -98,50 +206,52 @@ if (!/^\d{9}$/.test(telefono)) {
 
   // EDITAR CLIENTE
   const editarCliente = (cliente) => {
-    setNombre(cliente.nombre);
-    setApellido(cliente.apellidos);
+    setName(cliente.name);
+    setLastname(cliente.lastname);
     setEmail(cliente.email);
-    setTelefono(cliente.telefono);
+    setPhone(cliente.phone);
 
     setModoEdicion(true);
-    setIdClienteEditando(cliente.id);
+    setIdClienteEditando(cliente._id);
   };
 
   // ACTUALIZAR CLIENTE
   const actualizarCliente = async () => {
     if (
-      nombre.trim() === '' ||
-      apellido.trim() === '' ||
+      name.trim() === '' ||
+      lastname.trim() === '' ||
       email.trim() === '' ||
-      telefono.trim() === ''
+      phone.trim() === ''
     ) {
       alert('Completa todos los campos');
       return;
     }
 
     try {
-      const { error } = await supabase
-        .from('clientes')
-        .update({
-          nombre: nombre,
-          apellidos: apellido,
-          email: email,
-          telefono: telefono,
+      const response = await fetch(`${apiUrl}/${idClienteEditando}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders()
+        },
+        body: JSON.stringify({
+          name,
+          lastname,
+          email,
+          phone
         })
-        .eq('id', idClienteEditando);
+      });
 
-      if (error) throw error;
+      if (!response.ok) {
+        throw new Error('Error al actualizar cliente en el backend');
+      }
 
       await cargarClientes();
-
       limpiarFormulario();
       setModoEdicion(false);
       setIdClienteEditando(null);
     } catch (error) {
-      console.error(
-        'Error al actualizar cliente:',
-        error.message
-      );
+      console.error('Error al actualizar cliente:', error.message);
     }
   };
 
@@ -154,126 +264,198 @@ if (!/^\d{9}$/.test(telefono)) {
 
   // LIMPIAR FORMULARIO
   const limpiarFormulario = () => {
-    setNombre('');
-    setApellido('');
+    setName('');
+    setLastname('');
     setEmail('');
-    setTelefono('');
+    setPhone('');
   };
 
   return (
     <div className="contenedor">
       <h1>Sistema de Clientes</h1>
 
-      <p>CRUD con React y Supabase</p>
+      <p>CRUD con React y Node/MongoDB</p>
+      <p className="status">Estado: {backendStatus}</p>
 
-      <div className="formulario">
-        <h2>
-          {modoEdicion
-            ? 'Editar Cliente'
-            : 'Registrar Cliente'}
-        </h2>
-
-        <input
-          type="text"
-          placeholder="Nombre"
-          value={nombre}
-          onChange={(e) => setNombre(e.target.value)}
-        />
-
-        <input
-          type="text"
-          placeholder="Apellidos"
-          value={apellido}
-          onChange={(e) => setApellido(e.target.value)}
-        />
-
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-
-        <input
-          type="text"
-          placeholder="Teléfono"
-          value={telefono}
-          onChange={(e) => setTelefono(e.target.value)}
-        />
-
-        {modoEdicion ? (
-          <div className="grupo-botones">
-            <button onClick={actualizarCliente}>
-              Actualizar
-            </button>
-
+      {!isAuthenticated ? (
+        <div className="login-card">
+          <div className="auth-tabs">
             <button
-              className="boton-cancelar"
-              onClick={cancelarEdicion}
+              className={authMode === 'login' ? 'active' : ''}
+              onClick={() => {
+                setAuthMode('login');
+                setAuthError('');
+                setAuthMessage('');
+              }}
             >
-              Cancelar
+              Iniciar sesión
+            </button>
+            <button
+              className={authMode === 'register' ? 'active' : ''}
+              onClick={() => {
+                setAuthMode('register');
+                setAuthError('');
+                setAuthMessage('');
+              }}
+            >
+              Registrar admin
             </button>
           </div>
-        ) : (
-          <button onClick={guardarCliente}>
-            Guardar Cliente
+
+          <h2>{authMode === 'login' ? 'Bienvenido' : 'Registrar administrador'}</h2>
+          <p>
+            {authMode === 'login'
+              ? 'Usa tu usuario administrador para ver los clientes.'
+              : 'Crea un administrador para iniciar sesión en la aplicación.'}
+          </p>
+
+          <input
+            type="email"
+            placeholder="Correo electrónico"
+            value={loginEmail}
+            onChange={(e) => setLoginEmail(e.target.value)}
+          />
+
+          <input
+            type="password"
+            placeholder="Contraseña"
+            value={loginPassword}
+            onChange={(e) => setLoginPassword(e.target.value)}
+          />
+
+          {authError && (
+            <p className="auth-error">{authError}</p>
+          )}
+
+          {authMessage && (
+            <p className="auth-message">{authMessage}</p>
+          )}
+
+          <button
+            className="login-button"
+            onClick={authMode === 'login' ? loginAdmin : registerAdmin}
+          >
+            {authMode === 'login' ? 'Iniciar sesión' : 'Registrar'}
           </button>
-        )}
-      </div>
 
-      <div>
-        <h2>Lista de Clientes</h2>
+          <p className="login-note">
+            Se conectará con el backend Node usando la ruta
+            <code>{authMode === 'login' ? '/auth/login' : '/auth/register'}</code>.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="top-bar">
+            <p className="welcome-text">Sesión iniciada</p>
+            <button className="logout-button" onClick={logoutAdmin}>
+              Cerrar sesión
+            </button>
+          </div>
 
-        {clientes.length === 0 ? (
-          <p>No hay clientes registrados</p>
-        ) : (
-          clientes.map((cliente) => (
-            <div
-              className="card-paciente"
-              key={cliente.id}
-            >
-              <p>
-                <strong>Nombre:</strong>{' '}
-                {cliente.nombre}
-              </p>
+          <div className="formulario">
+            <h2>
+              {modoEdicion
+                ? 'Editar Cliente'
+                : 'Registrar Cliente'}
+            </h2>
 
-              <p>
-                <strong>Apellidos:</strong>{' '}
-                {cliente.apellidos}
-              </p>
+            <input
+              type="text"
+              placeholder="Nombre"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
 
-              <p>
-                <strong>Email:</strong>{' '}
-                {cliente.email}
-              </p>
+            <input
+              type="text"
+              placeholder="Apellidos"
+              value={lastname}
+              onChange={(e) => setLastname(e.target.value)}
+            />
 
-              <p>
-                <strong>Teléfono:</strong>{' '}
-                {cliente.telefono}
-              </p>
+            <input
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
 
+            <input
+              type="text"
+              placeholder="Teléfono"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+
+            {modoEdicion ? (
               <div className="grupo-botones">
-                <button
-                  className="boton-eliminar"
-                  onClick={() =>
-                    eliminarCliente(cliente.id)
-                  }
-                >
-                  Eliminar
+                <button onClick={actualizarCliente}>
+                  Actualizar
                 </button>
 
                 <button
-                  onClick={() =>
-                    editarCliente(cliente)
-                  }
+                  className="boton-cancelar"
+                  onClick={cancelarEdicion}
                 >
-                  Editar
+                  Cancelar
                 </button>
               </div>
-            </div>
-          ))
-        )}
-      </div>
+            ) : (
+              <button onClick={guardarCliente}>
+                Guardar Cliente
+              </button>
+            )}
+          </div>
+
+          <div>
+            <h2>Lista de Clientes</h2>
+
+            {clientes.length === 0 ? (
+              <p>No hay clientes registrados</p>
+            ) : (
+              clientes.map((cliente) => (
+                <div
+                  className="card-paciente"
+                  key={cliente._id}
+                >
+                  <p>
+                    <strong>Nombre:</strong>{' '}
+                    {cliente.name}
+                  </p>
+
+                  <p>
+                    <strong>Apellidos:</strong>{' '}
+                    {cliente.lastname}
+                  </p>
+
+                  <p>
+                    <strong>Email:</strong>{' '}
+                    {cliente.email}
+                  </p>
+
+                  <p>
+                    <strong>Teléfono:</strong>{' '}
+                    {cliente.phone}
+                  </p>
+
+                  <div className="grupo-botones">
+                    <button
+                      className="boton-eliminar"
+                      onClick={() => eliminarCliente(cliente._id)}
+                    >
+                      Eliminar
+                    </button>
+
+                    <button onClick={() => editarCliente(cliente)}>
+                      Editar
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
